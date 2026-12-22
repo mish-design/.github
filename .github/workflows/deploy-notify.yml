@@ -90,17 +90,12 @@ jobs:
             *)         text="🔔 Деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}): ${STATUS} (${ACTOR})" ;;
           esac
 
-          text="${text}
-Branch: ${BRANCH}
-Commit: <code>${COMMIT:0:7}</code>
-Repo: ${REPO}"
+          text="$(printf '%s\nBranch: %s\nCommit: <code>%s</code>\nRepo: %s' "$text" "$BRANCH" "${COMMIT:0:7}" "$REPO")"
           if [[ -n "$SITE_URL" ]]; then
-            text="${text}
-${SITE_URL}"
+            text="$(printf '%s\n%s' "$text" "$SITE_URL")"
           fi
           if [[ "$STATUS" != "success" ]]; then
-            text="${text}
-Run: ${RUN_URL}"
+            text="$(printf '%s\nRun: %s' "$text" "$RUN_URL")"
           fi
 
           payload=$(jq -n --arg chat "$CHAT_ID" --arg text "$text" \
@@ -109,5 +104,4 @@ Run: ${RUN_URL}"
           resp=$(curl -sS --max-time 30 --proxy "$SOCKS5_PROXY_URL" \
             -H 'Content-Type: application/json' -d "$payload" \
             "https://api.telegram.org/bot${TG_TOKEN}/sendMessage")
-          echo "$resp" | grep -q '"ok":true' || { echo "TG error: $resp"; exit 1; }
-          echo "delivered -> $CHAT_ID"
+          grep -q '"ok":true' <<<"$resp" || { echo "TG error: $resp"; exit 1; }          echo "delivered -> $CHAT_ID"
