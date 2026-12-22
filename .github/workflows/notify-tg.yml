@@ -1,0 +1,85 @@
+name: TG notify (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: 'Short repo label prefixed to messages'
+        required: false
+        type: string
+        default: ''
+      chat_id:
+        description: 'Telegram chat id (caller resolves its own vars.TG_CHAT_ID)'
+        required: true
+        type: string
+
+permissions:
+  contents: none
+
+jobs:
+  notify:
+    runs-on: mish-runner
+    steps:
+      - name: Send Telegram notification
+        env:
+          LABEL: ${{ inputs.label }}
+          CHAT_ID: ${{ inputs.chat_id }}
+        run: |
+          set -euo pipefail
+          # Креды бота и прокси лежат на раннере (env-файл, вне git и GitHub):
+          # ~/mish-automations.env с TG_TOKEN и SOCKS5_PROXY_URL, см. docs/design.md mish-automations.
+          envfile="$HOME/mish-automations.env"
+          if [[ -f "$envfile" ]]; then set -a; . "$envfile"; set +a; fi
+          : "${TG_TOKEN:?нет TG_TOKEN на раннере ($envfile)}"
+          : "${SOCKS5_PROXY_URL:?нет SOCKS5_PROXY_URL на раннере ($envfile)}"
+          : "${CHAT_ID:?нет chat_id (caller: vars.TG_CHAT_ID)}"
+
+          ev="$GITHUB_EVENT_PATH"
+          prefix="${LABEL:+[$LABEL] }"
+          text=""
+
+          case "$GITHUB_EVENT_NAME" in
+            workflow_dispatch)
+              text="ℹ️ тестовое уведомление notify-tg (${GITHUB_REPOSITORY})"
+              ;;
+            pull_request)
+              # opened/reopened/closed; merged отличаем от просто closed
+              text=$(jq -er '
+                .action as $a | .pull_request as $p | .sender.login as $u
+                | (if   $a == "closed" and $p.merged       then "🚀 \($u) слил реквест"
+                   elif $a == "closed"                     then "🗑️ \($u) закрыл реквест"
+                   elif $a == "opened" or $a == "reopened" then "🆕 \($u) открыл реквест"
+                   else empty end)
+                | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
+              ;;
+            pull_request_review)
+              # submitted: approved / changes_requested / commented
+              text=$(jq -er '
+                select(.action == "submitted") | .review.state as $st | .sender.login as $u
+                | .pull_request as $p
+                | (if   $st == "approved"           then "👌 \($u) апрувнул реквест"
+                   elif $st == "changes_requested"  then "👎 \($u) запросил изменения в реквесте"
+                   elif $st == "commented"          then "💬 \($u) прокомментировал реквест"
+                   else empty end)
+                | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
+              ;;
+            release)
+              text=$(jq -er '
+                select(.action == "published")
+                | "🆕 \(.sender.login) создал релиз <b>\((.release.name // .release.tag_name) | @html)</b>\n\(.release.html_url)"' "$ev") || exit 0
+              ;;
+            *)
+              echo "событие $GITHUB_EVENT_NAME не нотифицируется"; exit 0
+              ;;
+          esac
+
+          [[ -n "$text" ]] || { echo "нечего слать"; exit 0; }
+
+          payload=$(jq -n --arg chat "$CHAT_ID" --arg text "${prefix}${text}" \
+            '{chat_id:$chat, text:$text, parse_mode:"HTML", disable_web_page_preview:true}')
+          # api.telegram.org из РФ напрямую недоступен: только через SOCKS5 mish-proxy (socks5h, remote DNS)
+          resp=$(curl -sS --max-time 30 --proxy "$SOCKS5_PROXY_URL" \
+            -H 'Content-Type: application/json' -d "$payload" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage")
+          echo "$resp" | grep -q '"ok":true' || { echo "TG error: $resp"; exit 1; }
+          echo "delivered -> $CHAT_ID"
