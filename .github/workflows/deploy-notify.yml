@@ -104,4 +104,5 @@ jobs:
           resp=$(curl -sS --max-time 30 --proxy "$SOCKS5_PROXY_URL" \
             -H 'Content-Type: application/json' -d "$payload" \
             "https://api.telegram.org/bot${TG_TOKEN}/sendMessage")
-          grep -q '"ok":true' <<<"$resp" || { echo "TG error: $resp"; exit 1; }          echo "delivered -> $CHAT_ID"
+          grep -q '"ok":true' <<<"$resp" || { echo "TG error: $resp"; exit 1; }
+          echo "delivered -> $CHAT_ID"
