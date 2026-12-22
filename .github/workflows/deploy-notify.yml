@@ -26,6 +26,9 @@ on:
         required: false
         type: string
         default: ''
+  # workflow_dispatch отсюда не выполнится: mish-design/.github публичный, а раннер-группа org
+  # с allows_public_repositories=false не обслуживает публичные репо (job навсегда queued).
+  # E2E-проверка: временный caller-воркфлоу в приватном репо (контекст job'а = caller).
   workflow_dispatch:
     inputs:
       label:
