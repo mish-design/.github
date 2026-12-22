@@ -1,0 +1,113 @@
+name: Deploy notify (reusable)
+
+on:
+  workflow_call:
+    inputs:
+      label:
+        description: 'Site/service label ([label] prefix, fallback: repo name)'
+        required: false
+        type: string
+        default: ''
+      environment:
+        description: 'Environment (production, stage)'
+        required: false
+        type: string
+        default: 'production'
+      chat_id:
+        description: 'Telegram chat id (caller resolves its own vars.TG_CHAT_ID)'
+        required: true
+        type: string
+      status:
+        description: 'Deploy job result (needs.<job>.result): success | failure | cancelled | skipped'
+        required: true
+        type: string
+      url:
+        description: 'Site URL (shown on success)'
+        required: false
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      label:
+        description: 'Label'
+        required: false
+        default: 'pilot'
+        type: string
+      environment:
+        description: 'Environment'
+        required: false
+        default: 'production'
+        type: string
+      chat_id:
+        description: 'Telegram chat id'
+        required: true
+        type: string
+      status:
+        description: 'success | failure | cancelled | skipped'
+        required: true
+        default: 'success'
+        type: string
+      url:
+        description: 'Site URL'
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: none
+
+jobs:
+  notify:
+    runs-on: mish-runner
+    steps:
+      - name: Send Telegram notification
+        env:
+          LABEL: ${{ inputs.label }}
+          ENV_NAME: ${{ inputs.environment }}
+          CHAT_ID: ${{ inputs.chat_id }}
+          STATUS: ${{ inputs.status }}
+          SITE_URL: ${{ inputs.url }}
+          ACTOR: ${{ github.actor }}
+          BRANCH: ${{ github.ref_name }}
+          COMMIT: ${{ github.sha }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          # Креды бота и прокси лежат на раннере (env-файл, вне git и GitHub):
+          # ~/mish-automations.env с TG_TOKEN и SOCKS5_PROXY_URL, см. docs/design.md mish-automations.
+          envfile="$HOME/mish-automations.env"
+          if [[ -f "$envfile" ]]; then set -a; . "$envfile"; set +a; fi
+          : "${TG_TOKEN:?нет TG_TOKEN на раннере ($envfile)}"
+          : "${SOCKS5_PROXY_URL:?нет SOCKS5_PROXY_URL на раннере ($envfile)}"
+          : "${CHAT_ID:?нет chat_id}"
+
+          case "$STATUS" in
+            success)   text="✅ <b>${ACTOR}</b> задеплоил(а) <b>${LABEL:-$REPO}</b> (${ENV_NAME})" ;;
+            failure)   text="💥 <b>${ACTOR}</b>: деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}) упал" ;;
+            cancelled) text="⏹️ Деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}) отменён (${ACTOR})" ;;
+            skipped)   echo "деплой пропущен: нечего слать"; exit 0 ;;
+            *)         text="🔔 Деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}): ${STATUS} (${ACTOR})" ;;
+          esac
+
+          text="${text}
+Branch: ${BRANCH}
+Commit: <code>${COMMIT:0:7}</code>
+Repo: ${REPO}"
+          if [[ -n "$SITE_URL" ]]; then
+            text="${text}
+${SITE_URL}"
+          fi
+          if [[ "$STATUS" != "success" ]]; then
+            text="${text}
+Run: ${RUN_URL}"
+          fi
+
+          payload=$(jq -n --arg chat "$CHAT_ID" --arg text "$text" \
+            '{chat_id:$chat, text:$text, parse_mode:"HTML", disable_web_page_preview:true}')
+          # api.telegram.org из РФ напрямую недоступен: только через SOCKS5 mish-proxy (socks5h, remote DNS)
+          resp=$(curl -sS --max-time 30 --proxy "$SOCKS5_PROXY_URL" \
+            -H 'Content-Type: application/json' -d "$payload" \
+            "https://api.telegram.org/bot${TG_TOKEN}/sendMessage")
+          echo "$resp" | grep -q '"ok":true' || { echo "TG error: $resp"; exit 1; }
+          echo "delivered -> $CHAT_ID"
