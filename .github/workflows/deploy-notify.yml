@@ -42,6 +42,7 @@ permissions:
 jobs:
   notify:
     runs-on: mish-runner
+    timeout-minutes: 5
     steps:
       - name: Send Telegram notification
         env:
