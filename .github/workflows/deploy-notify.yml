@@ -26,35 +26,15 @@ on:
         required: false
         type: string
         default: ''
-  # workflow_dispatch отсюда не выполнится: mish-design/.github публичный, а раннер-группа org
+      ref:
+        description: 'Deployed ref override (caller passes its dispatch input; default: caller ref_name)'
+        required: false
+        type: string
+        default: ''
+
+  # workflow_dispatch здесь не добавляем: mish-design/.github публичный, а раннер-группа org
   # с allows_public_repositories=false не обслуживает публичные репо (job навсегда queued).
   # E2E-проверка: временный caller-воркфлоу в приватном репо (контекст job'а = caller).
-  workflow_dispatch:
-    inputs:
-      label:
-        description: 'Label'
-        required: false
-        default: 'pilot'
-        type: string
-      environment:
-        description: 'Environment'
-        required: false
-        default: 'production'
-        type: string
-      chat_id:
-        description: 'Telegram chat id'
-        required: true
-        type: string
-      status:
-        description: 'success | failure | cancelled | skipped'
-        required: true
-        default: 'success'
-        type: string
-      url:
-        description: 'Site URL'
-        required: false
-        default: ''
-        type: string
 
 permissions:
   contents: none
@@ -71,7 +51,7 @@ jobs:
           STATUS: ${{ inputs.status }}
           SITE_URL: ${{ inputs.url }}
           ACTOR: ${{ github.actor }}
-          BRANCH: ${{ github.ref_name }}
+          BRANCH: ${{ inputs.ref || github.ref_name }}
           COMMIT: ${{ github.sha }}
           REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
