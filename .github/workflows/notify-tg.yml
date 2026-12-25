@@ -63,6 +63,19 @@ jobs:
                    else empty end)
                 | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
               ;;
+            issues)
+              # opened / reopened / closed (state_reason: completed | not_planned)
+              # события issues не стреляют на PR: guard для issue_comment на будущее
+              text=$(jq -er '
+                .action as $a | .issue as $i | .sender.login as $u
+                | select($i.pull_request | not)
+                | (if   $a == "opened"   then "🐛 \($u) открыл issue"
+                   elif $a == "reopened" then "🔁 \($u) переоткрыл issue"
+                   elif $a == "closed" and ($i.state_reason == "not_planned") then "🚫 \($u) закрыл issue (не планируется)"
+                   elif $a == "closed" then "✅ \($u) закрыл issue"
+                   else empty end)
+                | . + " <b>\($i.title | @html)</b>\n\($i.html_url)"' "$ev") || exit 0
+              ;;
             release)
               text=$(jq -er '
                 select(.action == "published")
