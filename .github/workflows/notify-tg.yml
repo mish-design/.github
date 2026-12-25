@@ -12,27 +12,44 @@ on:
         description: 'Telegram chat id (caller resolves its own vars.TG_CHAT_ID)'
         required: true
         type: string
+      runner:
+        description: 'mish-runner (self-hosted, creds из env-файла раннера) | ubuntu-latest (hosted, нужен tg_token)'
+        required: false
+        type: string
+        default: 'mish-runner'
+      tg_token:
+        description: 'Токен бота для hosted-раннеров (secrets.TG_TOKEN); пусто = env-файл на mish-runner'
+        required: false
+        type: string
+        default: ''
 
 permissions:
   contents: none
 
 jobs:
   notify:
-    runs-on: mish-runner
+    runs-on: ${{ inputs.runner }}
     steps:
       - name: Send Telegram notification
         env:
           LABEL: ${{ inputs.label }}
           CHAT_ID: ${{ inputs.chat_id }}
+          INPUT_TG_TOKEN: ${{ inputs.tg_token }}
         run: |
           set -euo pipefail
           # Креды бота и прокси лежат на раннере (env-файл, вне git и GitHub):
           # ~/mish-automations.env с TG_TOKEN и SOCKS5_PROXY_URL, см. docs/design.md mish-automations.
+          # Креды: mish-runner - env-файл ~/mish-automations.env (вне git и GitHub);
+          # hosted (ubuntu-latest) - input tg_token (caller: secrets.TG_TOKEN).
           envfile="$HOME/mish-automations.env"
           if [[ -f "$envfile" ]]; then set -a; . "$envfile"; set +a; fi
-          : "${TG_TOKEN:?нет TG_TOKEN на раннере ($envfile)}"
-          : "${SOCKS5_PROXY_URL:?нет SOCKS5_PROXY_URL на раннере ($envfile)}"
+          token="${INPUT_TG_TOKEN:-${TG_TOKEN:-}}"
+          : "${token:?нет TG_TOKEN: mish-runner ожидает env-файл $envfile, hosted - input tg_token (secrets.TG_TOKEN)}"
+          TG_TOKEN="$token"
           : "${CHAT_ID:?нет chat_id (caller: vars.TG_CHAT_ID)}"
+          # SOCKS5 нужен только раннерам в РФ; hosted идёт в api.telegram.org напрямую
+          proxy_args=()
+          [[ -n "${SOCKS5_PROXY_URL:-}" ]] && proxy_args=(--proxy "$SOCKS5_PROXY_URL")
 
           ev="$GITHUB_EVENT_PATH"
           prefix="${LABEL:+[$LABEL] }"
@@ -91,7 +108,7 @@ jobs:
           payload=$(jq -n --arg chat "$CHAT_ID" --arg text "${prefix}${text}" \
             '{chat_id:$chat, text:$text, parse_mode:"HTML", disable_web_page_preview:true}')
           # api.telegram.org из РФ напрямую недоступен: только через SOCKS5 mish-proxy (socks5h, remote DNS)
-          resp=$(curl -sS --max-time 30 --proxy "$SOCKS5_PROXY_URL" \
+          resp=$(curl -sS --max-time 30 "${proxy_args[@]}" \
             -H 'Content-Type: application/json' -d "$payload" \
             "https://api.telegram.org/bot${TG_TOKEN}/sendMessage")
           echo "$resp" | grep -q '"ok":true' || { echo "TG error: $resp"; exit 1; }
