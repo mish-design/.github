@@ -2,6 +2,10 @@ name: TG notify (reusable)
 
 on:
   workflow_call:
+    secrets:
+      TG_TOKEN:
+        description: 'Токен бота для hosted-раннеров (публичные репо: org-раннеры недоступны, env-файла нет)'
+        required: false
     inputs:
       label:
         description: 'Short repo label prefixed to messages'
@@ -17,11 +21,6 @@ on:
         required: false
         type: string
         default: 'mish-runner'
-      tg_token:
-        description: 'Токен бота для hosted-раннеров (secrets.TG_TOKEN); пусто = env-файл на mish-runner'
-        required: false
-        type: string
-        default: ''
 
 permissions:
   contents: none
@@ -34,13 +33,13 @@ jobs:
         env:
           LABEL: ${{ inputs.label }}
           CHAT_ID: ${{ inputs.chat_id }}
-          INPUT_TG_TOKEN: ${{ inputs.tg_token }}
+          INPUT_TG_TOKEN: ${{ secrets.TG_TOKEN }}
         run: |
           set -euo pipefail
           # Креды бота и прокси лежат на раннере (env-файл, вне git и GitHub):
           # ~/mish-automations.env с TG_TOKEN и SOCKS5_PROXY_URL, см. docs/design.md mish-automations.
           # Креды: mish-runner - env-файл ~/mish-automations.env (вне git и GitHub);
-          # hosted (ubuntu-latest) - input tg_token (caller: secrets.TG_TOKEN).
+          # hosted (ubuntu-latest) - secret TG_TOKEN (caller: secrets-блок).
           envfile="$HOME/mish-automations.env"
           if [[ -f "$envfile" ]]; then set -a; . "$envfile"; set +a; fi
           token="${INPUT_TG_TOKEN:-${TG_TOKEN:-}}"
