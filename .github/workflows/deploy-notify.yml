@@ -9,7 +9,7 @@ on:
         type: string
         default: ''
       environment:
-        description: 'Environment (production, stage)'
+        description: 'Environment (production, stage; normalized to prod/stage in messages)'
         required: false
         type: string
         default: 'production'
@@ -22,7 +22,7 @@ on:
         required: true
         type: string
       url:
-        description: 'Site URL (shown on success)'
+        description: 'Site URL (host becomes the bold object; full URL shown on success)'
         required: false
         type: string
         default: ''
@@ -66,20 +66,35 @@ jobs:
           : "${SOCKS5_PROXY_URL:?нет SOCKS5_PROXY_URL на раннере ($envfile)}"
           : "${CHAT_ID:?нет chat_id}"
 
-          case "$STATUS" in
-            success)   text="✅ <b>${ACTOR}</b> задеплоил(а) <b>${LABEL:-$REPO}</b> (${ENV_NAME})" ;;
-            failure)   text="💥 <b>${ACTOR}</b>: деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}) упал" ;;
-            cancelled) text="⏹️ Деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}) отменён (${ACTOR})" ;;
-            skipped)   echo "деплой пропущен: нечего слать"; exit 0 ;;
-            *)         text="🔔 Деплой <b>${LABEL:-$REPO}</b> (${ENV_NAME}): ${STATUS} (${ACTOR})" ;;
+          # Формулировки 2026-12-29 (сверены с notify-tg.yml): актор простой, жирный объект = сайт,
+          # русские подписи, всё динамическое через @html (сырой &/< в TG HTML-режиме молча роняет отправку)
+          if [[ "$STATUS" == "skipped" ]]; then echo "деплой пропущен: нечего слать"; exit 0; fi
+          env_name="$ENV_NAME"
+          case "$env_name" in
+            production) env_name="prod" ;;
+            staging)    env_name="stage" ;;
           esac
+          site="$LABEL"
+          if [[ -n "$SITE_URL" ]]; then
+            site="$(printf '%s' "$SITE_URL" | jq -Rr 'sub("^https?://";"") | sub("/.*$";"")')"
+          fi
+          [[ -n "$site" ]] || site="$REPO"
 
-          text="$(printf '%s\nBranch: %s\nCommit: <code>%s</code>\nRepo: %s' "$text" "$BRANCH" "${COMMIT:0:7}" "$REPO")"
+          text=$(jq -nr --arg actor "$ACTOR" --arg site "$site" --arg env "$env_name" --arg status "$STATUS" '
+            ($actor | @html) as $a | ($site | @html) as $s | ($env | @html) as $e
+            | (if   $status == "success"   then "✅ \($a) задеплоил <b>\($s)</b> (\($e))"
+               elif $status == "failure"   then "💥 \($a): деплой <b>\($s)</b> (\($e)) упал"
+               elif $status == "cancelled" then "⏹️ \($a) отменил деплой <b>\($s)</b> (\($e))"
+               else                             "🔔 \($a): деплой <b>\($s)</b> (\($e)), статус \($status | @html)"
+               end)')
+          commit_url="https://github.com/$REPO/commit/$COMMIT"
+          text="$(printf '%s\nветка %s, коммит <a href="%s">%s</a>' \
+            "$text" "$(jq -Rr '@html' <<<"$BRANCH")" "$commit_url" "${COMMIT:0:7}")"
           if [[ -n "$SITE_URL" ]]; then
             text="$(printf '%s\n%s' "$text" "$SITE_URL")"
           fi
           if [[ "$STATUS" != "success" ]]; then
-            text="$(printf '%s\nRun: %s' "$text" "$RUN_URL")"
+            text="$(printf '%s\nлог: %s' "$text" "$RUN_URL")"
           fi
 
           payload=$(jq -n --arg chat "$CHAT_ID" --arg text "$text" \
