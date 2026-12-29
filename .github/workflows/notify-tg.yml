@@ -62,9 +62,11 @@ jobs:
               # opened/reopened/closed; merged отличаем от просто closed
               text=$(jq -er '
                 .action as $a | .pull_request as $p | .sender.login as $u
-                | (if   $a == "closed" and $p.merged       then "🚀 \($u) слил реквест"
-                   elif $a == "closed"                     then "🗑️ \($u) закрыл реквест"
-                   elif $a == "opened" or $a == "reopened" then "🆕 \($u) открыл реквест"
+                | "PR #\($p.number) (\($p.head.ref // "?" | @html) → \($p.base.ref // "?" | @html))" as $pr
+                | (if   $a == "closed" and $p.merged       then "🚀 \($u) смержил \($pr)"
+                   elif $a == "closed"                     then "🗑️ \($u) закрыл \($pr)"
+                   elif $a == "opened"                     then "🆕 \($u) открыл \($pr)"
+                   elif $a == "reopened"                   then "🔁 \($u) переоткрыл \($pr)"
                    else empty end)
                 | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
               ;;
@@ -73,9 +75,10 @@ jobs:
               text=$(jq -er '
                 select(.action == "submitted") | .review.state as $st | .sender.login as $u
                 | .pull_request as $p
-                | (if   $st == "approved"           then "👌 \($u) апрувнул реквест"
-                   elif $st == "changes_requested"  then "👎 \($u) запросил изменения в реквесте"
-                   elif $st == "commented"          then "💬 \($u) прокомментировал реквест"
+                | "PR #\($p.number)" as $pr
+                | (if   $st == "approved"           then "👌 \($u) поставил апрув на \($pr)"
+                   elif $st == "changes_requested"  then "👎 \($u) запросил изменения в \($pr)"
+                   elif $st == "commented"          then "💬 \($u) прокомментировал \($pr)"
                    else empty end)
                 | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
               ;;
@@ -85,17 +88,17 @@ jobs:
               text=$(jq -er '
                 .action as $a | .issue as $i | .sender.login as $u
                 | select($i.pull_request | not)
-                | (if   $a == "opened"   then "🐛 \($u) открыл issue"
-                   elif $a == "reopened" then "🔁 \($u) переоткрыл issue"
-                   elif $a == "closed" and ($i.state_reason == "not_planned") then "🚫 \($u) закрыл issue (не планируется)"
-                   elif $a == "closed" then "✅ \($u) закрыл issue"
+                | (if   $a == "opened"   then "🐛 \($u) открыл issue #\($i.number)"
+                   elif $a == "reopened" then "🔁 \($u) переоткрыл issue #\($i.number)"
+                   elif $a == "closed" and ($i.state_reason == "not_planned") then "🚫 \($u) закрыл issue #\($i.number) (не планируется)"
+                   elif $a == "closed" then "✅ \($u) закрыл issue #\($i.number)"
                    else empty end)
                 | . + " <b>\($i.title | @html)</b>\n\($i.html_url)"' "$ev") || exit 0
               ;;
             release)
               text=$(jq -er '
                 select(.action == "published")
-                | "🆕 \(.sender.login) создал релиз <b>\((.release.name // .release.tag_name) | @html)</b>\n\(.release.html_url)"' "$ev") || exit 0
+                | "🏷️ \(.sender.login) зарелизил <b>\((.release.name // .release.tag_name) | @html)</b>\n\(.release.html_url)"' "$ev") || exit 0
               ;;
             *)
               echo "событие $GITHUB_EVENT_NAME не нотифицируется"; exit 0
