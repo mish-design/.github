@@ -62,13 +62,16 @@ jobs:
               # opened/reopened/closed; merged отличаем от просто closed
               text=$(jq -er '
                 .action as $a | .pull_request as $p | .sender.login as $u
-                | "PR #\($p.number) (\($p.head.ref // "?" | @html) → \($p.base.ref // "?" | @html))" as $pr
+                | ($p.head.ref // "?"
+                   | if startswith("dependabot/") then "dependabot" else . end
+                   | if length > 32 then .[:32] + "…" else . end) as $head
+                | "PR #\($p.number) (\($head | @html) → \($p.base.ref // "?" | @html))" as $pr
                 | (if   $a == "closed" and $p.merged       then "🚀 \($u) смержил \($pr)"
                    elif $a == "closed"                     then "🗑️ \($u) закрыл \($pr)"
                    elif $a == "opened"                     then "🆕 \($u) открыл \($pr)"
                    elif $a == "reopened"                   then "🔁 \($u) переоткрыл \($pr)"
                    else empty end)
-                | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
+                | . + " <b>\($p.title | if length > 100 then (.[0:100] | sub("[[:space:]][^[:space:]]*$"; "")) + "…" else . end | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
               ;;
             pull_request_review)
               # submitted: approved / changes_requested / commented
@@ -80,7 +83,7 @@ jobs:
                    elif $st == "changes_requested"  then "👎 \($u) запросил изменения в \($pr)"
                    elif $st == "commented"          then "💬 \($u) прокомментировал \($pr)"
                    else empty end)
-                | . + " <b>\($p.title | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
+                | . + " <b>\($p.title | if length > 100 then (.[0:100] | sub("[[:space:]][^[:space:]]*$"; "")) + "…" else . end | @html)</b>\n\($p.html_url)"' "$ev") || exit 0
               ;;
             issues)
               # opened / reopened / closed (state_reason: completed | not_planned)
@@ -93,12 +96,12 @@ jobs:
                    elif $a == "closed" and ($i.state_reason == "not_planned") then "🚫 \($u) закрыл issue #\($i.number) (не планируется)"
                    elif $a == "closed" then "✅ \($u) закрыл issue #\($i.number)"
                    else empty end)
-                | . + " <b>\($i.title | @html)</b>\n\($i.html_url)"' "$ev") || exit 0
+                | . + " <b>\($i.title | if length > 100 then (.[0:100] | sub("[[:space:]][^[:space:]]*$"; "")) + "…" else . end | @html)</b>\n\($i.html_url)"' "$ev") || exit 0
               ;;
             release)
               text=$(jq -er '
                 select(.action == "published")
-                | "🏷️ \(.sender.login) зарелизил <b>\((.release.name // .release.tag_name) | @html)</b>\n\(.release.html_url)"' "$ev") || exit 0
+                | "🏷️ \(.sender.login) зарелизил <b>\((.release.name // .release.tag_name) | if length > 100 then (.[0:100] | sub("[[:space:]][^[:space:]]*$"; "")) + "…" else . end | @html)</b>\n\(.release.html_url)"' "$ev") || exit 0
               ;;
             *)
               echo "событие $GITHUB_EVENT_NAME не нотифицируется"; exit 0

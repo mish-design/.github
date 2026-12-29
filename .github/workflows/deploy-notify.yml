@@ -88,8 +88,13 @@ jobs:
                else                             "🔔 \($a): деплой <b>\($s)</b> (\($e)), статус \($status | @html)"
                end)')
           commit_url="https://github.com/$REPO/commit/$COMMIT"
+          branch="$BRANCH"
+          case "$branch" in
+            dependabot/*) branch="dependabot" ;;
+          esac
+          (( ${#branch} > 32 )) && branch="${branch:0:32}…"
           text="$(printf '%s\nветка %s, коммит <a href="%s">%s</a>' \
-            "$text" "$(jq -Rr '@html' <<<"$BRANCH")" "$commit_url" "${COMMIT:0:7}")"
+            "$text" "$(jq -Rr '@html' <<<"$branch")" "$commit_url" "${COMMIT:0:7}")"
           if [[ -n "$SITE_URL" ]]; then
             text="$(printf '%s\n%s' "$text" "$SITE_URL")"
           fi
